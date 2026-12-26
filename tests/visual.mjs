@@ -111,9 +111,9 @@ try {
   await sweep('Space')
   for (const id of ['road', 'invictus', 'time', 'moon', 'address', 'alice']) {
     await p.goto(host + '/player/' + id)
-    await p.locator('.bigplay').click()
+    await p.locator(id === 'road' ? '.wood-play' : '.bigplay').click()
     await p.waitForFunction(() => document.querySelector('video').currentTime > 0.4)
-    await p.locator('select[aria-label="字幕"]').selectOption('both')
+    if (id !== 'road') await p.locator('select[aria-label="字幕"]').selectOption('both')
     if (id === 'road') await sweep('Audio')
     const m = p.locator('video')
     console.log('decoded', id, await m.evaluate((v) => [v.duration, v.currentSrc.split('/').pop()]))

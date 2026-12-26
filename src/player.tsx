@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Reading from './reading.tsx'
 import Plyr from 'plyr'
 import 'plyr/dist/plyr.css'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -16,7 +17,7 @@ import {
 } from 'lucide-react'
 import { db, exclusive, useAsset, writeSession, failure } from './db.ts'
 import { Mark, Modal, go, tell, Picture } from './common.tsx'
-import { Meter, cueAt, elapsed, freshRound, summarize } from './logic.ts'
+import { estimateShadow, Meter, cueAt, elapsed, freshRound, summarize } from './logic.ts'
 import type { Material, Progress, Session, Sub } from './types.ts'
 
 const rates = [0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -59,6 +60,7 @@ export default function Player({ m }: { m: Material }) {
         <p role="status">{err || '正在读取练习进度…'}</p>
       </main>
     )
+  if (m.practiceMode === 'reading') return <Reading m={m} previous={ready.p} back={back} />
   return <Room m={m} prior={ready.prior} previous={ready.p} />
 }
 function Room({
@@ -331,15 +333,7 @@ function Room({
   }
   function shadow() {
     const n = Number(amount)
-    const max = Math.ceil(totals.seconds)
-    if (!(Number.isInteger(n) && n > 0 && n <= max)) return
-    // An estimate is attributed to the same dates in proportion to played wall time.
-    let left = n,
-      days = Object.values(session.days).filter((d) => d.seconds)
-    days.forEach((d, i) => {
-      d.shadow = i === days.length - 1 ? left : (n * d.seconds) / totals.seconds
-      left -= d.shadow
-    })
+    if (n < 1 || !estimateShadow(session, n)) return
     save()
     C(false)
     refresh()

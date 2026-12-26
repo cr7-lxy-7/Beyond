@@ -31,7 +31,17 @@ import {
   grades,
   defaults,
 } from './types.ts'
-import { clock, summarize, recommend, elapsed, daily, dateKey, streak } from './logic.ts'
+import {
+  practiced,
+  unfinished,
+  clock,
+  summarize,
+  recommend,
+  elapsed,
+  daily,
+  dateKey,
+  streak,
+} from './logic.ts'
 import { go, Mark, run, Modal, Tile, Picture, tell, Empty, Notice, playerPath } from './common.tsx'
 import { MaterialForm, ProfileForm } from './forms.tsx'
 import './styles.css'
@@ -112,15 +122,17 @@ function Explore(v: View) {
       </>
     )
   const recent = ranked
-    .filter(({ m }) => stats[m.id]?.seconds)
+    .filter(({ m }) => practiced(stats[m.id]))
     .sort((a, b) => stats[b.m.id].last - stats[a.m.id].last)
-  const fresh = ranked.filter(({ m }) => !stats[m.id]?.seconds)
+  const fresh = ranked.filter(({ m }) => !practiced(stats[m.id]))
   const stack = (fresh.length ? fresh : ranked).slice(0, 4)
   const index = slide % stack.length
   const { m, reason } = stack[index]
   const candidates = (fresh.length > 1 ? fresh : ranked).filter((r) => r.m !== m)
   const related =
-    p.interests.length && candidates.length >= 5 ? candidates.filter((r) => r.adjacent).slice(-2) : []
+    p.interests.length && candidates.length >= 5
+      ? candidates.filter((r) => r.adjacent).slice(-2)
+      : []
   const classics = candidates.filter(
     (r) =>
       r.m.origin === 'edition' &&
@@ -179,7 +191,7 @@ function Explore(v: View) {
             <div className="herobtn">
               <button className="play" onClick={() => go(playerPath(m))}>
                 <Play fill="currentColor" />
-                {progress[m.id]?.position && !progress[m.id]?.round.settled ? '继续练习' : '开始练习'}
+                {progress[m.id]?.position && unfinished(progress[m.id]) ? '继续练习' : '开始练习'}
               </button>
               <Mark m={m} />
               {reason !== '编辑精选' && <small>{reason}</small>}
@@ -300,7 +312,7 @@ function Explore(v: View) {
 function Row({ v, m, mini = false }: { v: View; m: Material; mini?: boolean }) {
   const prog = v.progress[m.id],
     s = v.stats[m.id],
-    pos = prog && !prog.round.settled ? prog.position : 0
+    pos = prog && unfinished(prog) ? prog.position : 0
   return (
     <article className={'row' + (mini ? ' mini' : '')}>
       <button onClick={() => go(playerPath(m))}>
@@ -315,9 +327,12 @@ function Row({ v, m, mini = false }: { v: View; m: Material; mini?: boolean }) {
         <div>
           <h3>{m.title}</h3>
           <p>
-            {pos > 0 ? clock(pos) + ' / ' : ''}
-            {clock(Math.round(m.duration))} · 完整播放 {s?.complete || 0} 次
+            {prog?.reading?.mode === 'alone'
+              ? '自读 ' + Math.round((pos * 100) / m.duration) + '%'
+              : (pos > 0 ? clock(pos) + ' / ' : '') + clock(Math.round(m.duration))}
+            {' · '}完整播放 {s?.complete || 0} 次
           </p>
+          {m.practiceMode === 'reading' && s && <ReadingTotals stats={s} />}
         </div>
         {!mini && (
           <div className="rowstats">
@@ -333,11 +348,19 @@ function Row({ v, m, mini = false }: { v: View; m: Material; mini?: boolean }) {
     </article>
   )
 }
+function ReadingTotals({ stats: s }: { stats: Stats }) {
+  return (
+    <p className="reading-totals">
+      自读 {elapsed(s.soloSeconds || 0)} · 完整自读 {s.soloComplete || 0} 次<br />
+      已确认跟读 {s.confirmed} 次 · 朗读 {s.confirmedSolo} 次
+    </p>
+  )
+}
 function Practice(v: View) {
   const recent = v.list
-    .filter((m) => v.stats[m.id]?.seconds)
+    .filter((m) => practiced(v.stats[m.id]))
     .sort((a, b) => v.stats[b.id].last - v.stats[a.id].last)
-  const ready = v.list.filter((m) => !v.stats[m.id]?.seconds)
+  const ready = v.list.filter((m) => !practiced(v.stats[m.id]))
   return (
     <>
       <div className="intro">
@@ -419,6 +442,15 @@ function Space(v: View) {
           跟读时长 · 自报<strong>{elapsed(summary.shadow)}</strong>
         </div>
       </div>
+      {v.stats.road && (
+        <div className="reading-summary">
+          <strong>The Road Not Taken</strong>
+          <span>
+            完整播放 {v.stats.road.complete} 次 · {elapsed(v.stats.road.seconds)}
+          </span>
+          <ReadingTotals stats={v.stats.road} />
+        </div>
+      )}
       {dates.length > 0 && (
         <div className="records">
           <div>
@@ -430,7 +462,15 @@ function Space(v: View) {
           {dates.slice(0, all ? undefined : 5).map((k) => (
             <div key={k}>
               <span>{k}</span>
-              <span>{elapsed(days[k].seconds)}</span>
+              <span>
+                {elapsed(days[k].seconds)}
+                {!!days[k].soloSeconds && (
+                  <small>
+                    <br />
+                    自读 {elapsed(days[k].soloSeconds!)}
+                  </small>
+                )}
+              </span>
               <span>{days[k].complete} 次</span>
               <span>{elapsed(days[k].shadow)}</span>
             </div>
@@ -657,7 +697,8 @@ function App() {
   const inPlayer = path.startsWith('/player/'),
     m = data?.list.find((m) => playerPath(m) === path)
   useEffect(() => {
-    document.title = (m?.title || routes.find((r) => r[0] === path)?.[1] || 'Explore') + ' — beyond.'
+    document.title =
+      (m?.title || routes.find((r) => r[0] === path)?.[1] || 'Explore') + ' — beyond.'
   }, [path, m?.title])
   if (!data)
     return (
@@ -741,7 +782,9 @@ class StorageBoundary extends Component<{ children: ReactNode }, { failed: boole
     return (
       <main className="frame intro">
         <h1>beyond.</h1>
-        <p role="alert">无法打开此页面。请检查本地服务和浏览器存储，再重新加载。原始文件不会被删除。</p>
+        <p role="alert">
+          无法打开此页面。请检查本地服务和浏览器存储，再重新加载。原始文件不会被删除。
+        </p>
         <button className="outline" onClick={() => location.reload()}>
           重新加载
         </button>

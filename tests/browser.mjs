@@ -152,6 +152,8 @@ try {
   await p.getByRole('link', { name: 'Practice' }).click()
   await loc('.row h3').filter({ hasText: 'Beyond Studio' }).click()
   await loc('.bigplay').waitFor()
+  // The saved rate is applied on loadedmetadata, after the play button first appears.
+  await p.waitForFunction(() => document.querySelector('video')?.readyState >= 1)
   assert.equal((await medium())[2], 2)
   await btn('返回').click()
   await p.getByRole('link', { name: 'My Space' }).click()

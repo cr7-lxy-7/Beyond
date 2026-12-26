@@ -41,7 +41,14 @@ export function catalog(profile: Profile, local: Material[]) {
     ...(profile.seed
       ? edition
           .filter((m) => !profile.hidden.includes(m.id))
-          .map((m) => local.find((x) => x.id === m.id) || m)
+          .map((m) => {
+            const saved = local.find((x) => x.id === m.id)
+            if (!saved) return m
+            // Favorites in v1 contain a full snapshot, including obsolete captions.
+            return m.practiceMode === 'reading'
+              ? { ...saved, practiceMode: m.practiceMode, en: m.en, zh: m.zh }
+              : saved
+          })
       : []),
   ]
 }
@@ -125,7 +132,9 @@ export async function exportData() {
     },
   )
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' }))
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' }),
+  )
   a.download = 'beyond-' + dateKey() + '.json'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
@@ -171,7 +180,9 @@ export function inspect(file: File, kind: 'video' | 'audio') {
       el.load()
       URL.revokeObjectURL(url)
       if (!valid || !Number.isFinite(duration) || duration <= 0)
-        reject(Error('无法解码「' + file.name + '」。请检查文件是否损坏，或换用当前浏览器支持的编码。'))
+        reject(
+          Error('无法解码「' + file.name + '」。请检查文件是否损坏，或换用当前浏览器支持的编码。'),
+        )
       else resolve({ duration, cover })
     }
     el.muted = true

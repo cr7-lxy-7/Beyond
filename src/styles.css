@@ -2017,3 +2017,18 @@ select {
   overflow-y: auto;
   padding: 5px;
 }
+.reading-summary {
+  display: flex;
+  gap: 8px 28px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 22px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.reading-summary strong {font: 500 23px var(--serif);color: var(--ink)}
+.reading-summary .reading-totals {margin-left:auto}
+@media (max-width: 720px) {
+  .reading-summary {display:grid}
+  .reading-summary .reading-totals {margin:0}
+}

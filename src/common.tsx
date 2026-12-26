@@ -11,7 +11,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react'
 import { setFavorite, useAsset, failure } from './db.ts'
-import { clock } from './logic.ts'
+import { clock, unfinished } from './logic.ts'
 import type { Material, Progress } from './types.ts'
 
 export function go(path: string) {
@@ -64,7 +64,7 @@ export function Tile({
   progress?: Progress
   edit?: () => void
 }) {
-  const resume = progress && !progress.round.settled && progress.position > 0
+  const resume = progress && unfinished(progress) && progress.position > 0
   return (
     <article className="tile">
       <button className="tileopen" onClick={() => go(playerPath(m))}>

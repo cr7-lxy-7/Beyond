@@ -74,13 +74,15 @@ export const blank = (): Day => ({ seconds: 0, complete: 0, shadow: null })
 export function bucket(s: Session, at: number) {
   return (s.days[dateKey(new Date(at))] ??= blank())
 }
-export function allocate(s: Session, end: number, seconds: number) {
+export function allocate(s: Session, end: number, seconds: number, solo = false) {
   let pos = end - seconds * 1000
   while (pos < end) {
     const next = new Date(pos)
     next.setHours(24, 0, 0, 0)
     const until = Math.min(next.getTime(), end)
-    bucket(s, pos).seconds += (until - pos) / 1000
+    const day = bucket(s, pos)
+    const key = solo ? 'soloSeconds' : 'seconds'
+    day[key] = (day[key] || 0) + (until - pos) / 1000
     pos = until
   }
   s.end = end
@@ -90,7 +92,9 @@ export function allocate(s: Session, end: number, seconds: number) {
 export class Meter {
   round: Round
   anchor?: { pos: number; now: number; rate: number }
-  constructor(round = freshRound()) {
+  solo: boolean
+  constructor(round = freshRound(), solo = false) {
+    this.solo = solo
     this.round = structuredClone(round)
   }
   begin(pos: number, now: number, rate: number) {
@@ -109,7 +113,7 @@ export class Meter {
     if (!(delta > 0 && delta <= elapsed * base.rate + 0.12) || !Number.isFinite(duration)) return
     if (!this.round.spans.length) this.round.validStart = base.pos <= Math.min(1, duration * 0.05)
     this.round.spans = union(this.round.spans, base.pos, Math.min(duration, pos))
-    allocate(s, wall, Math.min(elapsed, delta / base.rate))
+    allocate(s, wall, Math.min(elapsed, delta / base.rate), this.solo)
   }
   end(s: Session, duration: number, wall: number) {
     const natural = !!this.anchor && this.anchor.pos >= duration - 0.12
@@ -118,7 +122,9 @@ export class Meter {
     this.round.settled = true
     const sum = this.round.spans.reduce((v, p) => v + p[1] - p[0], 0)
     if (natural && this.round.validStart && duration > 0 && sum / duration >= 0.95) {
-      bucket(s, wall).complete++
+      const d = bucket(s, wall)
+      if (this.solo) d.soloComplete = (d.soloComplete || 0) + 1
+      else d.complete++
       s.end = wall
       return true
     }
@@ -128,6 +134,8 @@ export class Meter {
 export function addDay(d: Day, v: Day) {
   d.seconds += v.seconds
   d.complete += v.complete
+  d.soloComplete = (d.soloComplete || 0) + (v.soloComplete || 0)
+  d.soloSeconds = (d.soloSeconds || 0) + (v.soloSeconds || 0)
   if (v.shadow != null) d.shadow = (d.shadow ?? 0) + v.shadow
   return d
 }
@@ -139,9 +147,12 @@ export function daily(sessions: Session[]) {
 }
 export function summarize(list: Session[]): Stats {
   const days = daily(list)
+  const reported = list.flatMap((s) => s.readings || []).filter((r) => r.confirmation)
   return {
     ...Object.values(days).reduce(addDay, blank()),
-    dates: new Set(Object.keys(days).filter((k) => days[k].seconds > 0)),
+    confirmed: reported.filter((r) => r.kind === 'audio').length,
+    confirmedSolo: reported.filter((r) => r.kind === 'alone').length,
+    dates: new Set(Object.keys(days).filter((k) => practiced(days[k]))),
     last: list.reduce((x, s) => Math.max(x, s.end), 0),
   }
 }
@@ -224,7 +235,13 @@ export function recommend(items: Material[], p: Profile, stats: Record<string, S
               : m.origin === 'local'
                 ? '来自你的素材库'
                 : '编辑精选'
-      return { m, reason, score: val / max, adjacent: !!p.interests.length && !hit && related, index }
+      return {
+        m,
+        reason,
+        score: val / max,
+        adjacent: !!p.interests.length && !hit && related,
+        index,
+      }
     })
     .sort((a, b) => b.score - a.score || a.index - b.index)
   const result: typeof scored = []
@@ -260,4 +277,22 @@ export function elapsed(s: number | null) {
         : s < 3600
           ? Math.floor(s / 60) + ' 分 ' + Math.floor(s % 60) + ' 秒'
           : Math.floor(s / 3600) + ' 小时 ' + Math.floor((s / 60) % 60) + ' 分'
+}
+
+export const practiced = (d?: Day) => !!(d?.seconds || d?.soloSeconds)
+export const unfinished = (p: import('./types.ts').Progress) =>
+  !(p.reading?.mode === 'alone' ? p.reading.solo : p.round).settled
+
+// Session-level wall time is a separate estimate from per-round confirmations.
+export function estimateShadow(s: Session, amount: number) {
+  const total = summarize([s]).seconds
+  if (!Number.isInteger(amount) || amount < 0 || amount > Math.ceil(total)) return false
+  let left = amount
+  const days = Object.values(s.days).filter((d) => d.seconds)
+  days.forEach((d, i) => {
+    const share = i === days.length - 1 ? left : (amount * d.seconds) / total
+    d.shadow = amount ? share : null
+    left -= share
+  })
+  return true
 }

@@ -12,6 +12,7 @@ export type Material = {
   duration: number
   created: number
   origin: 'local' | 'edition'
+  practiceMode?: 'reading'
   credit?: string
   license?: string
   url?: string
@@ -46,7 +47,21 @@ export const defaults: Profile = {
 }
 export type RangePair = [number, number]
 export type Round = { spans: RangePair[]; validStart: boolean; settled: boolean }
+export type ReadingMode = 'listen' | 'along' | 'alone'
+export type ReadingRound = {
+  id: string
+  kind: 'audio' | 'alone'
+  finished: number
+  confirmation?: { at: number; basis: 'self-report' }
+}
 export type Progress = {
+  reading?: {
+    mode: ReadingMode
+    pace: number
+    solo: Round
+    audioPosition: number
+    soloPosition: number
+  }
   id: string
   position: number
   rate: number
@@ -55,7 +70,13 @@ export type Progress = {
   updated: number
   round: Round
 }
-export type Day = { seconds: number; complete: number; shadow: number | null }
+export type Day = {
+  seconds: number
+  complete: number
+  shadow: number | null
+  soloSeconds?: number
+  soloComplete?: number
+}
 export type Session = {
   id: string
   mid: string
@@ -63,6 +84,12 @@ export type Session = {
   start: number
   end: number
   zone: string
+  readings?: ReadingRound[]
   days: Record<string, Day>
 }
-export type Stats = Day & { dates: Set<string>; last: number }
+export type Stats = Day & {
+  dates: Set<string>
+  last: number
+  confirmed: number
+  confirmedSolo: number
+}
